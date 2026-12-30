@@ -1,0 +1,7 @@
+# Editor setup
+.types/
+.vscode/
+.luarc.json
+
+# Basalt library (wget run https://basalt.madefor.cc/2.5/install.lua minified)
+basalt.lua
