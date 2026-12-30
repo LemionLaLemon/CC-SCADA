@@ -1,2 +1,2 @@
-peripheral, function, address, datatype, name, comment
-redstone_relay_1, setOutput:top, %QX0.0, BOOL, PilotLamp, Testing Pilot Lamp
+peripheral, function, address, datatype, default, name, comment
+redstone_relay_1, setOutput:top, %QX0.0, BOOL, 1, PilotLamp, Testing Pilot Lamp
