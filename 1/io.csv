@@ -1,2 +1,4 @@
 peripheral, function, address, datatype, default, name, comment
-redstone_relay_1, setOutput:top, %QX0.0, BOOL, 1, PilotLamp, Testing Pilot Lamp
+Create_Speedometer_1, getSpeed, %ID0, REAL, , IncomingRPM, Windmill RPM
+Create_Speedometer_2, getSpeed, %ID1, REAL, , RunningRpm, Grid RPM
+redstone_relay_0, setOutput:top, %QX0.0, BOOL, 1, TieBreaker, Grid Tie Clutch
