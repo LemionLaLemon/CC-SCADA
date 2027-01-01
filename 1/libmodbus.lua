@@ -52,6 +52,60 @@ local function reader(name, max, read)
     end
 end
 
+-- Read file record, map.file(number) gives the contents as a string
+local FILE_RECORDS = 10000 -- most registers one file can have
+
+local function readFile(map, data)
+    local size = data:byte(1)
+    check(size and size >= 7 and size <= 245 and size % 7 == 0 and #data == size + 1, ILLEGAL_VALUE)
+
+    local groups, total = {}, 0
+    for pos = 2, #data, 7 do
+        local file, record, count = u16(data, pos + 1), u16(data, pos + 3), u16(data, pos + 5)
+        check(data:byte(pos) == 6, ILLEGAL_ADDRESS)
+        check(record < FILE_RECORDS and record + count <= FILE_RECORDS, ILLEGAL_ADDRESS)
+        total = total + 2 + count * 2
+        check(count >= 1 and total <= 245, ILLEGAL_VALUE)
+
+        local content = map.file and map.file(file)
+        check(content and (record + count) * 2 <= #content, ILLEGAL_ADDRESS)
+        groups[#groups + 1] = string.char(count * 2 + 1, 6) .. content:sub(record * 2 + 1, (record + count) * 2)
+    end
+    return string.char(total) .. table.concat(groups)
+end
+
+-- Read device identification, map.identity() gives { [object id] = text }
+local LAST_OBJECT = { 0x02, 0x06, 0xFF } -- basic, regular, extended
+
+local function readIdentity(map, data)
+    check(data:byte(1) == 0x0E and map.identity, ILLEGAL_FUNCTION)
+    check(#data == 3, ILLEGAL_VALUE)
+    local kind, first = data:byte(2, 3)
+    check(kind >= 1 and kind <= 4, ILLEGAL_VALUE)
+
+    local objects = map.identity()
+    local last = LAST_OBJECT[kind] or first
+    if kind == 4 then
+        check(objects[first], ILLEGAL_ADDRESS)
+    elseif first > last or not objects[first] then
+        first = 0
+    end
+
+    local parts, size, more, nextId = {}, 0, 0, 0
+    for id = first, last do
+        local text = objects[id] and objects[id]:sub(1, 240)
+        if text then
+            if size + #text + 2 > 245 then
+                more, nextId = 0xFF, id
+                break
+            end
+            parts[#parts + 1] = string.char(id, #text) .. text
+            size = size + #text + 2
+        end
+    end
+    return string.char(0x0E, kind, 0x82, more, nextId, #parts) .. table.concat(parts)
+end
+
 local functions = {
     [0x01] = reader("coils", 2000, readBits),
     [0x02] = reader("discretes", 2000, readBits),
@@ -95,6 +149,9 @@ local functions = {
         writeRegisters(map.holding, addr, data:sub(6))
         return data:sub(1, 4)
     end,
+
+    [0x14] = readFile,
+    [0x2B] = readIdentity,
 
     [0x16] = function(map, data) -- mask write register
         check(#data == 6, ILLEGAL_VALUE)

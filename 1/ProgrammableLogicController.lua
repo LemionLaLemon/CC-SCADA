@@ -432,6 +432,77 @@ local modbusMap = {
     inputs = wordTable({ { 0, "I" } }),
 }
 
+-- Discovery. File 1 on is the tag list: its length in bytes as a 32 bit number,
+-- then a line per tag with tabs between the columns
+local FILE_BYTES = 20000
+
+local function tagLine(name, owner, loc, datatype, comment)
+    local width = libbit.WIDTH[datatype]
+    local tableName, address, count
+    if width <= 1 then
+        tableName = loc.area == "I" and "discrete" or "coil"
+        address = loc.byte * 8 + (width == 0 and loc.bit or 0) + (loc.area == "M" and 2048 or 0)
+        count = width == 0 and 1 or 8
+    elseif loc.byte % 2 == 0 then
+        tableName = loc.area == "I" and "input" or "holding"
+        address = loc.byte / 2 + (loc.area == "M" and 1024 or 0)
+        count = width / 2
+    else
+        return nil -- a structure field across registers, can't be read by itself
+    end
+
+    local addr
+    if width == 0 then
+        addr = ("%%%sX%d.%d"):format(loc.area, loc.byte, loc.bit)
+    elseif loc.byte % width == 0 then
+        addr = ("%%%s%s%d"):format(loc.area, SIZE[width], loc.byte / width)
+    else
+        addr = ("%%%sB%d"):format(loc.area, loc.byte)
+    end
+
+    local fields = { name or addr, datatype, addr, tableName, ("%d"):format(address), ("%d"):format(count), owner, comment or "" }
+    for i, field in ipairs(fields) do fields[i] = field:gsub("%c", " ") end
+    return table.concat(fields, "\t")
+end
+
+local function tagList()
+    local lines = {}
+    for _, p in ipairs(points) do
+        lines[#lines + 1] = tagLine(p.name, "io.csv", p.loc, p.datatype, p.comment)
+    end
+
+    for _, s in ipairs(routine and routine.symbols or {}) do
+        local loc = parseAddr(s.addr)
+        local first = (loc.byte + (s.byte or 0)) * 8 + (s.bit or loc.bit or 0)
+        local step = math.max(libbit.WIDTH[s.type] * 8, 1)
+        for i = s.from or 0, s.to or 0 do
+            local bit = first + (i - (s.from or 0)) * step
+            lines[#lines + 1] = tagLine(s.from and s.name .. "[" .. i .. "]" or s.name, s.owner,
+                { area = loc.area, byte = math.floor(bit / 8), bit = bit % 8 }, s.type)
+        end
+    end
+
+    local text = table.concat(lines, "\n")
+    return string.pack(">I4", #text) .. text .. ("\0"):rep(#text % 2)
+end
+
+local tagFile = tagList()
+
+function modbusMap.file(number)
+    if number < 1 then return nil end
+    return tagFile:sub((number - 1) * FILE_BYTES + 1, number * FILE_BYTES)
+end
+
+function modbusMap.identity()
+    return {
+        [0] = "CC:Tweaked", -- vendor
+        [1] = "ProgrammableLogicController",
+        [2] = "1.0",
+        [4] = (os.getComputerLabel() or "PLC " .. UNIT_ID):sub(1, 80),
+        [6] = (routine and routine.source or "no program"):sub(1, 80) .. (fault and " (fault)" or ""),
+    }
+end
+
 local function modbus()
     local name = peripheral.getName(MODEM)
     while true do

@@ -28,9 +28,15 @@ Modbus TCP frames sent as strings straight over the modem on channel 502. The un
 | Holding registers | 0-127 | `%QW0`-`%QW127` |
 | Holding registers | 1024-1151 | `%MW0`-`%MW127` |
 
-Addresses are the ones in the frame, starting at 0. 32 bit values take two registers and 64 bit values four, low word first. Functions 1, 2, 3, 4, 5, 6, 15, 16, 22 and 23 are supported.
+Addresses are the ones in the frame, starting at 0. 32 bit values take two registers and 64 bit values four, low word first. Functions 1, 2, 3, 4, 5, 6, 15, 16, 20, 22, 23 and 43 are supported.
 
 The program writes its outputs on every scan, so to command something from SCADA write to `%M` and have the program use that.
+
+### Discovery
+- Function 43/14 (read device identification) gives the computer's label as the product name and the .st file as the application name
+- Function 20 (read file record) gives the tag list, starting in file 1. It is the length in bytes as a 32 bit number, high word first, then a line per tag with tabs between name, type, address, Modbus table, Modbus address, count, owner and comment
+
+The list has everything in `io.csv` and every ST variable with an address. `libplc.lua` on computer 0 reads it.
 
 Reading coil 0 of PLC 1 from another computer:
 ```lua

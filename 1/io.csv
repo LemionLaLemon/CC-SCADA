@@ -2,3 +2,6 @@ peripheral, function, address, datatype, default, name, comment
 Create_Speedometer_1, getSpeed, %ID0, REAL, , IncomingRPM, Windmill RPM
 Create_Speedometer_2, getSpeed, %ID1, REAL, , RunningRpm, Grid RPM
 redstone_relay_0, setOutput:top, %QX0.0, BOOL, 1, TieBreaker, Grid Tie Clutch
+redstone_relay_10, setOutput:front, %QX0.1, BOOL, 0, ReversePowerAnn, Incoming Reverese Power Annunciator
+redstone_relay_9, setOutput:front, %QX0.2, BOOL, 0, IncomingTrippedAnn, Incoming Tripped Annunciator
+redstone_relay_7, setOutput:front, %QX0.3, BOOL, 0, IncomingGearshift, Incoming Reversing Gear Shift

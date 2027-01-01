@@ -3,7 +3,7 @@
 
 Names from the PLC's `io.csv` are reached with `VAR_EXTERNAL`, and must have the same type there. Addresses work too, either declared (`Setpoint AT %MW5 : INT := 50;`) or directly (`%IX0.0`). A bare `%QW1` is a WORD, so declare it if you want an INT.
 
-`st.lua` needs `libint64.lua` next to it.
+`st.lua` needs `libst.lua` (the compiler) and `libint64.lua` next to it.
 
 ## What it supports
 Structured Text and the common elements of IEC 61131-3, third edition.
@@ -32,3 +32,44 @@ Structured Text and the common elements of IEC 61131-3, third edition.
 - A block's timing only moves once per scan, and TIME resolution is 1 ms. LTIME counts in nanoseconds, but the PLC's clock only moves in game ticks
 - LTIME as a number is in nanoseconds, TIME in milliseconds
 - WSTRING is UTF-16, so an emoji counts as two characters
+
+# Finding PLCs
+`discover` lists every PLC on the network with its tags, `discover 1` only PLC 1. ST variables are listed if they have an address. For programs:
+```lua
+local libplc = require("libplc")
+for _, plc in ipairs(libplc.find()) do -- unit, name, program
+    for _, tag in ipairs(libplc.tags(plc.unit)) do
+        -- name, type, addr, table, address, count, owner, comment
+        print(plc.name, tag.name, tag.type, tag.table, tag.address)
+    end
+end
+```
+`table` is `coil`, `discrete`, `input` or `holding`, and `address` and `count` are what goes in the Modbus request.
+
+- `libplc.read(tag)` gives the value, `libplc.write(tag, value)` sets it
+- `libplc.readAll(tags)` gives the values in the same order, much quicker than one at a time
+- Write to `%M` tags to command the PLC, its program sets the outputs again on every scan
+- TIME is in milliseconds. 64 bit integers past 2^53 are read as text, and can be written as text
+- No answer, or a value that doesn't fit, is an error, so use `pcall`
+
+These functions wait for answers. With Basalt, call them inside `basalt.schedule`.
+
+# SCADA setup
+`SETUP` asks what to monitor and log, and writes `config.json` to the picked folder. Running it again with the same folder carries on from what is there. It needs every `lib*.lua` in this folder. `libiec.lua` and `libbit.lua` are copies of the PLC's, so copy them again if those change.
+
+- `plcs`: `unit` and `name`
+- `logging`: `continuous` (with `interval` in seconds), `changes` and `scada`, each with
+  - `all`: log every tag, `tags` then only lists the ones with an alarm
+  - `tags`: `unit`, `owner` and `name` as `libplc.tags` gives them, and `alarm` if it is an alarm on `"TRUE"` or `"FALSE"`
+- `accidents`: `name`, `start` (the condition), `minimum` seconds to log for, and `stop`, where `type` is `none`, `signal` (with `signal`, its name) or `condition` (with `condition`)
+- `printer`: name of the printer to print logs to, missing if none
+
+## Conditions
+Structured Text that gives a BOOL, like `Reverse = TRUE AND RunningRPM > 5`. Tags go by their name. If more than one has that name use `PLC1_Reverse`, or `Main_Reverse` for the one in program Main. `Bits[1]` is `Bits_1`. Blocks like TON need a program, so they can't be used.
+```lua
+local libcondition = require("libcondition")
+local names = libcondition.names(tags) -- from libplc.tags, of every PLC
+local condition, problem = libcondition.compile("Reverse = TRUE", names)
+local result = libcondition.test(condition) -- reads the tags, then true or false
+```
+To check many conditions at once read the tags yourself and call `condition.evaluate(values)`, with the values of `condition.tags` in order.
