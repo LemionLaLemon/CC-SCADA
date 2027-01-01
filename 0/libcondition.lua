@@ -40,6 +40,28 @@ function module.names(tags)
     return names
 end
 
+-- The tag with this name, or nil and why not
+function module.find(name, names)
+    local found = names[identifier(name):upper()]
+    if not found then return nil, "There is no tag called " .. name end
+    if #found == 1 then return found[1] end
+    local tag = found[1]
+    local full = names["PLC" .. tag.unit .. "_" .. identifier(name):upper()]
+    return nil, ("%s isn't unique, use %s"):format(name,
+        full and #full == 1 and "PLC" .. tag.unit .. "_" .. name or identifier(tag.owner) .. "_" .. name)
+end
+
+-- The shortest name that only this tag has
+function module.nameOf(tag, names)
+    local name, plc = identifier(tag.name), "PLC" .. tag.unit .. "_"
+    local owner = identifier(tag.owner) .. "_"
+    for _, try in ipairs({ name, plc .. name, owner .. name, plc .. owner .. name }) do
+        local found = names[try:upper()]
+        if found and #found == 1 and found[1] == tag then return try end
+    end
+    return plc .. name
+end
+
 -- Splits text into { kind, text, start }, in order and without the spaces
 local function split(text)
     local parts, pos = {}, 1
@@ -97,15 +119,11 @@ function module.compile(text, names)
         local name = part.text:upper()
         if part.kind == "address" then return nil, "Use tag names, not " .. part.text end
         if part.kind == "name" and names[name] and not used[name] then
-            if #names[name] > 1 then
-                local tag = names[name][1]
-                local full = names["PLC" .. tag.unit .. "_" .. name]
-                return nil, ("%s isn't unique, use %s"):format(part.text,
-                    full and #full == 1 and "PLC" .. tag.unit .. "_" .. part.text or identifier(tag.owner) .. "_" .. part.text)
-            end
-            tags[#tags + 1] = names[name][1]
+            local tag, problem = module.find(part.text, names)
+            if not tag then return nil, problem end
+            tags[#tags + 1] = tag
             used[name] = #tags
-            declared[#declared + 1] = name .. ":" .. names[name][1].type .. ";"
+            declared[#declared + 1] = name .. ":" .. tag.type .. ";"
         end
     end
 

@@ -26,16 +26,19 @@ local READ = 120 -- registers per request
 
 local transaction = math.random(0, 65535)
 
-local function send(modem, unit, pdu)
+-- The PLCs can be on any of the modems, so requests go out on all of them
+local function send(modems, unit, pdu)
     transaction = (transaction + 1) % 65536
-    modem.transmit(PORT, REPLY_PORT, string.pack(">I2I2I2B", transaction, 0, #pdu + 1, unit) .. pdu)
+    local frame = string.pack(">I2I2I2B", transaction, 0, #pdu + 1, unit) .. pdu
+    for _, modem in ipairs(modems) do modem.transmit(PORT, REPLY_PORT, frame) end
     return transaction
 end
 
-local function openModem()
-    local modem = peripheral.find("modem") or error("No modem", 0)
-    modem.open(REPLY_PORT)
-    return modem
+local function openModems()
+    local modems = { peripheral.find("modem") }
+    if #modems == 0 then error("No modem", 0) end
+    for _, modem in ipairs(modems) do modem.open(REPLY_PORT) end
+    return modems
 end
 
 -- Calls got(transaction, unit, pdu) for each answer until it returns true or time runs out
@@ -55,9 +58,9 @@ end
 
 -- Sends a request (function code and data) and returns the answer
 function module.request(unit, pdu)
-    local modem = openModem()
+    local modems = openModems()
     for _ = 1, 3 do
-        local id, answer = send(modem, unit, pdu), nil
+        local id, answer = send(modems, unit, pdu), nil
         listen(1, function(gotId, gotUnit, gotPdu)
             if gotId == id and gotUnit == unit and gotPdu:byte(1) % 0x80 == pdu:byte(1) then answer = gotPdu end
             return answer
@@ -75,7 +78,7 @@ end
 -- Every PLC on the network
 ---@return PLC[]
 function module.find()
-    local modem = openModem()
+    local modems = openModems()
     local sent, found = {}, {}
 
     local function got(id, unit, pdu)
@@ -96,7 +99,7 @@ function module.find()
     -- A computer can only queue 256 events, so not all at once
     for first = 1, LAST_UNIT, 50 do
         for unit = first, math.min(first + 49, LAST_UNIT) do
-            sent[send(modem, unit, "\x2B\x0E\x02\x00")] = unit
+            sent[send(modems, unit, "\x2B\x0E\x02\x00")] = unit
         end
         listen(0.1, got)
     end
@@ -200,6 +203,7 @@ end
 
 local READ_FUNCTION = { coil = 1, discrete = 2, holding = 3, input = 4 }
 local MAX_COUNT = { coil = 2000, discrete = 2000, holding = 125, input = 125 }
+local AT_ONCE = 16 -- requests, a computer can only queue 256 events
 local MAX_GAP = 16 -- reads over small gaps between tags instead of asking twice
 
 local function readGroup(group)
@@ -241,6 +245,7 @@ function module.readAll(tags)
     end)
 
     local group
+    local groups = {}
     for _, entry in ipairs(sorted) do
         local tag = entry.tag
         local last = tag.address + tag.count
@@ -249,11 +254,22 @@ function module.readAll(tags)
             group[#group + 1] = entry
             group.to = math.max(group.to, last)
         else
-            if group then readGroup(group) end
             group = { entry, from = tag.address, to = last }
+            groups[#groups + 1] = group
         end
     end
-    if group then readGroup(group) end
+
+    for first = 1, #groups, AT_ONCE do
+        local reads, problem = {}, nil
+        for i = first, math.min(first + AT_ONCE - 1, #groups) do
+            reads[#reads + 1] = function()
+                local ok, reason = pcall(readGroup, groups[i])
+                if not ok then problem = reason end
+            end
+        end
+        parallel.waitForAll(table.unpack(reads))
+        if problem then error(problem, 0) end
+    end
 
     local values = {}
     for i, entry in ipairs(entries) do values[i] = entry.value end

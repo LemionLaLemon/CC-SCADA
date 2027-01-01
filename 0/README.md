@@ -73,3 +73,63 @@ local condition, problem = libcondition.compile("Reverse = TRUE", names)
 local result = libcondition.test(condition) -- reads the tags, then true or false
 ```
 To check many conditions at once read the tags yourself and call `condition.evaluate(values)`, with the values of `condition.tags` in order.
+
+# SCADA
+`SCADA` runs what `SETUP` saved. It uses the `config.json` saved last, or `SCADA /disk/SCADA` picks one. Restart it after running `SETUP` again. Ctrl+T ends it. To start it with the computer, put `shell.run("SCADA")` in `startup.lua`.
+
+Every PLC is read about five times a second, so anything shorter than that can be missed.
+
+## Logs
+They are `.csv` files in `logs` next to `config.json`, with the real date and time.
+
+- `continuous`, `changes` and `scada` start a new file every day, and when one gets to 50 kB
+- `accidents/` has a file for each accident: every value from up to 10 seconds before it started, then every change. `seconds` is counted from the start
+- When the disk is nearly full the oldest log is deleted, but never an accident. If there are only accidents left it stops logging and says so
+- A PLC that stops answering or comes back is always in `changes`
+
+An accident starts when its condition becomes true, and has to become false before it can start again. If it's already true when the SCADA starts, that counts too. After the minimum time it ends on its signal or condition, or right away if it has none. A signal that came earlier counts.
+
+The printer gets alarms and accidents, not the other logs. Alarms are collected until the page is full, for 30 seconds at most. An accident gets up to two pages or so, with the changes of BOOL tags.
+
+# HMIs
+Copy `libscada.lua` to the HMI, it doesn't need anything else. The SCADA is found by its heartbeat.
+```lua
+local libscada = require("libscada")
+local scada = libscada.connect() -- or connect("Control Room"), by label or ID
+
+local function screen()
+    scada.subscribe({ "IncomingRPM", "TieBreaker" }, function(name, value)
+        print(name, value) -- right away, then on every change. nil if it can't be read
+    end)
+    scada.write("SyncCommand", true)
+end
+
+scada.onStatus = function(status, online) end -- every heartbeat, and when it's lost
+parallel.waitForAll(scada.run, screen) -- with Basalt, basalt.schedule(scada.run)
+```
+Tags go by the same names as in conditions, upper or lower case.
+
+- `scada.subscribe(tags, changed, every)`: a name, a list, or `"all"`. With `every` it sends all of them every that many seconds, for graphs. Returns a function that ends it
+- `scada.values[name]`: the newest value of anything subscribed to
+- `scada.read(tag)`, or a list for a table of values
+- `scada.write(tag, value)` waits until the PLC has it
+- `scada.tags()`: `name`, `plc`, `type`, `owner`, `comment`, `writable` and `alarm` of every tag
+- `scada.startAccident(name)`, `scada.stopAccident(name)`
+- `scada.signal(name)` ends the accidents that stop on that signal
+- `scada.online`, and `scada.status` with `plcs` (`unit`, `name`, `online`), `alarms` (`name`, `plc`, `since`, `comment`) and `accidents` (`name`, `running`, `since`)
+
+What goes wrong is an error, so use `pcall` for anything that waits. Subscriptions come back by themselves when the SCADA or a PLC restarts.
+
+## Messages
+Tables over modem, without any security, like the Modbus. HMIs send on channel 2404 and the SCADA on 2405. Every message has `scada = 1` (the version) and `type`.
+
+- The SCADA sends `alive` every second, and when something in it changes: `from` (its ID), `name`, `plcs`, `alarms`, `accidents`. After 3 seconds without one it counts as gone
+- Requests have `to` (the SCADA's ID), `from` (a name for the logs), `client` (any unique text) and `id` (a number that goes up). The answer is a `reply` with the same `client` and `id`, `ok`, and `result` or `error`. Sending one again with the same `id` only repeats the answer
+- Requests are `tags`, `read` (`tags`), `write` (`tag`, `value`), `subscribe` (`sub`, `tags`, `every`, `replaces`), `unsubscribe` (`sub`), `start`, `stop` and `signal` (`name`)
+- Subscribers get `values`: `sub`, `n` (goes up by one, so a missed one is noticed), `values` by name, and `offline`, the names that can't be read
+- HMIs send `ping` every 2 seconds with how many `subscriptions` they have. After 10 seconds without anything they are forgotten. `expired` means subscribe again
+
+Without `client` and `id` there is no answer, so any computer can end an accident log with
+```lua
+modem.transmit(2404, 2405, { scada = 1, type = "signal", name = "Reset" })
+```
