@@ -1,0 +1,109 @@
+local cw, ch = term.getSize()
+---@type basalt
+local basalt
+
+local hasBasalt, err = pcall(function()
+    basalt = require("/basalt")
+end)
+
+print("\169 Lemion Industries SCADA")
+print("Version 1.00")
+print("")
+
+if not hasBasalt then
+    print("Basalt is not installed\nit will automatically be installed\n")
+    sleep(3)
+
+    local hasBasaltAgain, errAgain
+
+    for i=1,3,1 do
+        shell.execute("wget", "run", "https://basalt.madefor.cc/2.5/install.lua", "minified")
+
+        hasBasaltAgain, errAgain = pcall(function()
+            basalt = require("/basalt")
+        end)
+
+        if hasBasaltAgain then break end
+
+        print("Failed to get basalt (" .. i .. " of 3 attempts)\n")
+        sleep(1.5^i)
+    end
+
+    if not hasBasaltAgain then
+        print("Failed to require basalt: " .. errAgain .. "\n")
+        print("Please install basalt manually.")
+        return
+    end
+end
+
+local pageFile, err = fs.open(fs.combine(fs.getDir(shell.getRunningProgram()), "pages.json"), "r")
+if pageFile == nil then
+    print("Cannot open ./pages.json, does it exist?")
+    print("Error: " .. err)
+    return
+end
+
+local pageFileContents = pageFile.readAll()
+pageFile.close()
+local pages = textutils.unserializeJSON(tostring(pageFileContents))
+if not pages then
+    print("pages.json invalid json error")
+    return
+end
+
+local pageContents = {}
+for _, page in ipairs(pages) do
+    local sourceFile, err = fs.open(fs.combine(fs.getDir(shell.getRunningProgram()), page.source), "r")
+    local sourceFileContents
+    if sourceFile then
+        sourceFileContents = textutils.unserialiseJSON(sourceFile.readAll() or "")
+        sourceFile.close()
+    else
+        print("Error opening " .. page.source)
+        print("Error: " .. err)
+    end
+    table.insert(pageContents, sourceFileContents or {})
+end
+
+write("Building pages...")
+
+local main = basalt.getMainFrame()
+local subscribedLabels = {}
+
+local tabControl = main:addTabControl({x = 1, y = 1, width = cw, height = ch, background = colors.gray, headerBackground = colors.gray, activeBackground = colors.lightGray})
+
+for i, page in ipairs(pageContents) do
+    local tab = tabControl:addTab(tostring(pages[i].name))
+    for _, item in ipairs(pageContents[i]) do
+        if item.type == "label" then
+            local label = tab:addLabel({x = item.x or 1, y = item.y or 1, background = item.background and (colors[item.background]) or false, foreground = item.foreground and (colors[item.foreground]) or colors.white, text = item.text or ""})
+            if item.dataSource then
+                subscribedLabels[item.dataSource] = subscribedLabels[item.dataSource] or {}
+                table.insert(subscribedLabels[item.dataSource], {label = label, item = item})
+            end
+        end
+    end
+end
+
+print("done")
+
+local function show(item, value)
+    if value == nil then return "####" end
+    if type(value) == "boolean" then
+        return value and (item.whenTrue or "TRUE") or (item.whenFalse or "FALSE")
+    end
+    return (item.format or "%s"):format(value)
+end
+
+local tags = {}
+for tag in pairs(subscribedLabels) do table.insert(tags, tag) end
+
+local scada = require("libscada").connect()
+scada.subscribe(tags, function(tag, value)
+    for _, entry in ipairs(subscribedLabels[tag]) do
+        entry.label.text = show(entry.item, value)
+    end
+end)
+basalt.schedule(scada.run)
+
+basalt.run()

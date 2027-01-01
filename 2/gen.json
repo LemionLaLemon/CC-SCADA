@@ -1,0 +1,42 @@
+[
+    {
+        "type": "label",
+        "text": "GENERATOR OVERVIEW",
+        "x": 2,
+        "y": 2
+    },
+    {
+        "type": "label",
+        "text": "INCOMING",
+        "x": 5,
+        "y": 5
+    },
+    {
+        "type": "label",
+        "text": "RUNNING",
+        "x": 29,
+        "y": 5
+    },
+    {
+        "type": "label",
+        "dataSource": "IncomingRPM",
+        "format": "RPM: %d",
+        "x" : 5,
+        "y": 6
+    },
+    {
+        "type": "label",
+        "dataSource": "RunningRpm",
+        "format": "RPM: %d",
+        "x" : 29,
+        "y": 6
+    },
+    {
+        "type": "label",
+        "dataSource": "TieBreaker",
+        "whenTrue": "",
+        "whenFalse": "SYNCHRONIZED",
+        "x" : 15,
+        "y": 4
+    }
+]
