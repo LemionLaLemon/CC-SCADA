@@ -75,7 +75,7 @@ local result = libcondition.test(condition) -- reads the tags, then true or fals
 To check many conditions at once read the tags yourself and call `condition.evaluate(values)`, with the values of `condition.tags` in order.
 
 # SCADA
-`SCADA` runs what `SETUP` saved. It uses the `config.json` saved last, or `SCADA /disk/SCADA` picks one. Restart it after running `SETUP` again. Ctrl+T ends it. To start it with the computer, put `shell.run("SCADA")` in `startup.lua`.
+`SCADA` runs what `SETUP` saved. It uses the `config.json` saved last, or `SCADA /disk/SCADA` picks one. Restart it after running `SETUP` again. It shows alarms, commands and problems as they happen, everything else is for the HMIs. Ctrl+T ends it. To start it with the computer, put `shell.run("SCADA")` in `startup.lua`.
 
 Every PLC is read about five times a second, so anything shorter than that can be missed.
 
@@ -91,7 +91,11 @@ An accident starts when its condition becomes true, and has to become false befo
 
 The printer gets alarms and accidents, not the other logs. Alarms are collected until the page is full, for 30 seconds at most. An accident gets up to two pages or so, with the changes of BOOL tags.
 
+Only `SETUP` needs Basalt, and it installs it again when it's missing. So `delete basalt.lua` leaves 200 kB more for logs.
+
 # HMIs
+The SCADA talks to HMIs on every modem it has, so for a pocket computer put a wireless or ender modem on it. The PLCs are only asked over the wired ones, if there are any.
+
 Copy `libscada.lua` to the HMI, it doesn't need anything else. The SCADA is found by its heartbeat.
 ```lua
 local libscada = require("libscada")
@@ -121,7 +125,7 @@ Tags go by the same names as in conditions, upper or lower case.
 What goes wrong is an error, so use `pcall` for anything that waits. Subscriptions come back by themselves when the SCADA or a PLC restarts.
 
 ## Messages
-Tables over modem, without any security, like the Modbus. HMIs send on channel 2404 and the SCADA on 2405. Every message has `scada = 1` (the version) and `type`.
+Tables over modem, without any security, like the Modbus. With a wireless modem that means anyone in range can send commands. HMIs send on channel 2404 and the SCADA on 2405. Every message has `scada = 1` (the version) and `type`.
 
 - The SCADA sends `alive` every second, and when something in it changes: `from` (its ID), `name`, `plcs`, `alarms`, `accidents`. After 3 seconds without one it counts as gone
 - Requests have `to` (the SCADA's ID), `from` (a name for the logs), `client` (any unique text) and `id` (a number that goes up). The answer is a `reply` with the same `client` and `id`, `ok`, and `result` or `error`. Sending one again with the same `id` only repeats the answer

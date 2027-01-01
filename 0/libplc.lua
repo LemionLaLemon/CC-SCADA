@@ -26,7 +26,8 @@ local READ = 120 -- registers per request
 
 local transaction = math.random(0, 65535)
 
--- The PLCs can be on any of the modems, so requests go out on all of them
+-- Requests go out on every wired modem, or on the wireless ones if that's all there is.
+-- A wireless one next to a wired one is there for the HMIs
 local function send(modems, unit, pdu)
     transaction = (transaction + 1) % 65536
     local frame = string.pack(">I2I2I2B", transaction, 0, #pdu + 1, unit) .. pdu
@@ -35,7 +36,8 @@ local function send(modems, unit, pdu)
 end
 
 local function openModems()
-    local modems = { peripheral.find("modem") }
+    local modems = { peripheral.find("modem", function(_, modem) return not modem.isWireless() end) }
+    if #modems == 0 then modems = { peripheral.find("modem") } end
     if #modems == 0 then error("No modem", 0) end
     for _, modem in ipairs(modems) do modem.open(REPLY_PORT) end
     return modems

@@ -1,0 +1,4 @@
+time,plc,tag,old,new,alarm
+2027-01-01 14:57:06.849,PLC1,,,offline,
+2027-01-01 14:58:05.869,PLC1,,,online,
+2027-01-01 14:58:05.949,PLC1,RunningRpm,16,64,

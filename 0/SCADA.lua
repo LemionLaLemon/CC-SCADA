@@ -11,7 +11,6 @@ local CLIENT_TIMEOUT = 10 -- seconds until an HMI that went quiet is forgotten
 local BEFORE = 10 -- seconds an accident log goes back
 local PAGE_WAIT = 30 -- seconds to fill a page with alarms before it's printed anyway
 local MAX_PAGES = 2 -- printed for one accident
-local MAX_EVENTS = 200 -- on the screen
 
 -- Config -----------------------------------------------------------------
 
@@ -45,9 +44,6 @@ local function findConfig(picked)
 end
 
 local home, config = findConfig(...)
-if not fs.exists("/basalt.lua") then error("Basalt is not installed, SETUP installs it", 0) end
----@type basalt
-local basalt = require("/basalt")
 
 local logs = liblog.new(home)
 local myName = os.getComputerLabel() or "SCADA " .. os.getComputerID()
@@ -74,19 +70,20 @@ for i, plc in ipairs(config.plcs) do plcs[i] = { unit = plc.unit, name = plc.nam
 local tagNames = {} -- what every tag can be called, from libcondition.names
 local tagsByKey = {}
 local activeAlarms = {} -- { [tagKey] = { tag, since } }
-local accidents = {} -- { name, config, start, stop, problem, fault, was, run }
+local accidents = {} -- { name, config, start, stop, problem, was, run }
 for i, accident in ipairs(config.accidents or {}) do accidents[i] = { name = accident.name, config = accident } end
 local clients = {} -- HMIs by their ID: { from, seen, replies, subscriptions }
 
 local history, historyStart = {}, 1 -- changes of the last few seconds: { time, tag, old, new }
-local events = {} -- newest first: { text, color }
-local eventsChanged = true
 local statusChanged = true -- sends a heartbeat right away
 
+-- Shows it on the screen
 local function addEvent(text, color, time)
-    table.insert(events, 1, { text = liblog.date(time or liblog.now(), "%H:%M:%S") .. " " .. text, color = color })
-    events[MAX_EVENTS + 1] = nil
-    eventsChanged = true
+    term.setTextColor(colors.gray)
+    write(liblog.date(time or liblog.now(), "%H:%M:%S") .. " ")
+    term.setTextColor(color)
+    print(text)
+    term.setTextColor(colors.white)
 end
 
 local function valueText(tag, value)
@@ -102,6 +99,14 @@ local function current(tag)
     if tag.plc.online then return tag.value end
 end
 
+-- Shows a problem when it starts, and when it's over
+local problems = {}
+local function setProblem(what, problem)
+    if problems[what] == problem then return end
+    problems[what] = problem
+    addEvent(what .. ": " .. (problem or "working again"), problem and colors.red or colors.lime)
+end
+
 -- Whether every PLC has answered or was given up on
 local function isReady()
     for _, plc in ipairs(plcs) do
@@ -115,7 +120,6 @@ end
 local printJobs = {} -- { title, lines }
 local alarmLines = {} -- for the next page of alarms
 local alarmPageAt -- when that page has to be printed
-local printProblem
 
 local function printAlarm(tag, value, time, from)
     if not config.printer then return end
@@ -152,7 +156,7 @@ local function runPrinter()
         local job = printJobs[1]
         if job then
             local ok, result = pcall(printPage, job.title, job.lines, job.next or 1)
-            printProblem = not ok and tostring(result) or nil
+            setProblem("Printer", not ok and tostring(result) or nil)
             if ok then
                 job.next = result
                 if result > #job.lines then table.remove(printJobs, 1) end
@@ -242,7 +246,7 @@ local function isTrue(accident, condition)
         if values[i] == nil then return nil end
     end
     local ok, result = pcall(condition.evaluate, values)
-    accident.fault = not ok and tostring(result) or nil
+    setProblem(accident.name, not ok and tostring(result) or nil)
     return ok and result or false
 end
 
@@ -272,12 +276,14 @@ end
 local function compileAccidents()
     for _, accident in ipairs(accidents) do
         local stop = accident.config.stop
-        accident.start, accident.problem = libcondition.compile(accident.config.start, tagNames)
+        local problem
+        accident.start, problem = libcondition.compile(accident.config.start, tagNames)
         if stop.type == "condition" then
-            local problem
-            accident.stop, problem = libcondition.compile(stop.condition, tagNames)
-            accident.problem = accident.problem or problem
+            local stopProblem
+            accident.stop, stopProblem = libcondition.compile(stop.condition, tagNames)
+            problem = problem or stopProblem
         end
+        accident.problem = problem
     end
 end
 
@@ -424,7 +430,9 @@ local function plcStatus(plc, online, problem)
     statusChanged = true
     for _, tag in ipairs(plc.tags or {}) do markChanged(tag) end
 
-    if not first or not online then
+    if first and online then
+        addEvent(("%s: %d tags"):format(plc.name, #plc.tags), colors.lime)
+    else
         local now = liblog.now()
         addEvent(online and plc.name .. " is back" or plc.name .. ": " .. problem, online and colors.lime or colors.red, now)
         logs.write("changes", CHANGES_HEADER,
@@ -617,6 +625,7 @@ local function answer(message)
     if not client then
         client = { replies = {}, subscriptions = {} }
         clients[message.client] = client
+        addEvent(from .. " connected", colors.lightBlue)
     end
     client.from, client.seen = from, os.clock()
     if message.type == "ping" then
@@ -645,11 +654,11 @@ local function answer(message)
     send(reply)
 end
 
-local function listen()
+local function listen(spawn)
     while true do
         local _, _, channel, _, message = os.pullEvent("modem_message")
         if channel == libscada.PORT and isReady() then
-            basalt.schedule(function() answer(message) end) -- writing waits for the PLC
+            spawn(answer, message) -- writing waits for the PLC
         end
     end
 end
@@ -701,6 +710,9 @@ local function runTimers()
         for _, accident in ipairs(accidents) do checkStop(accident) end
 
         if isReady() then
+            for _, accident in ipairs(accidents) do
+                if accident.problem then setProblem(accident.name, accident.problem) end
+            end
             if now >= nextLog then
                 nextLog = nextLog + interval
                 if nextLog <= now then nextLog = now + interval end
@@ -719,177 +731,32 @@ local function runTimers()
         end
 
         for id, client in pairs(clients) do
-            if now - client.seen > CLIENT_TIMEOUT then clients[id] = nil end
+            if now - client.seen > CLIENT_TIMEOUT then
+                clients[id] = nil
+                addEvent(client.from .. " is gone", colors.lightBlue)
+            end
         end
         if now >= nextFlush then
             nextFlush = now + 1
             logs.flush()
+            setProblem("Logs", logs.problem)
         end
-    end
-end
-
--- Screen -----------------------------------------------------------------
-
-local cw, ch = term.getSize()
-term.setPaletteColor(colors.blue, 0x0000AA)
-term.setPaletteColor(colors.white, 0xFFFFFF)
-term.setPaletteColor(colors.lightGray, 0xAAAAAA)
-
-local main = basalt.getMainFrame()
-main.background = colors.blue
-main:addLabel({ text = myName:sub(1, cw - 29), x = 1, y = 1, foreground = colors.lightGray })
-
-local statusBar = main:addFrame({ x = 1, y = ch, width = cw, height = 1, background = colors.lightGray })
-local statusLabel = statusBar:addLabel({ text = "Starting", x = 1, y = 1, height = 1, foreground = colors.black })
-
-local pages, tabs = {}, {}
-local function addPage(title, x, column)
-    local page = {
-        header = main:addLabel({ text = column, x = 2, y = 3, width = cw - 2, height = 1, foreground = colors.white }),
-        list = main:addList({
-            x = 2, y = 4, width = cw - 2, height = ch - 5, background = colors.blue, foreground = colors.lightGray,
-            selectionBackground = colors.blue, selectionForeground = colors.white,
-        }),
-    }
-    pages[title] = page
-    tabs[title] = main:addButton({ text = title, x = x, y = 1, width = #title + 2, height = 1 })
-    return page
-end
-
-local tagPage = addPage("Tags", cw - 26, ("%-20s %-12s %s"):format("Tag", "PLC", "Value"))
-local eventPage = addPage("Events", cw - 19, "Events")
-local accidentPage = addPage("Accidents", cw - 10, "Accident Monitors")
-accidentPage.list.height = ch - 7
-accidentPage.list.selectionBackground = colors.lightGray
-accidentPage.list.selectionForeground = colors.black
-accidentPage.list.emptyText = "None, SETUP adds them"
-accidentPage.list.emptyTextColor = colors.lightGray
-
-local startButton = main:addButton({ text = "Start", x = 2, y = ch - 2, width = 7, height = 1, background = colors.lightGray, foreground = colors.black })
-local stopButton = main:addButton({ text = "Stop", x = 10, y = ch - 2, width = 6, height = 1, background = colors.lightGray, foreground = colors.black })
-
-local function setItems(list, items)
-    local offset = list.offset
-    list.items = items
-    list:setOffset(offset)
-end
-
-local currentPage
-
-local function drawTags()
-    local items = {}
-    for _, plc in ipairs(plcs) do
-        for _, tag in ipairs(plc.tags or {}) do
-            local value = plc.online and valueText(tag, tag.value) or "not answering"
-            table.insert(items, {
-                text = ("%-20s %-12s %s"):format(tag.id:sub(1, 20), plc.name:sub(1, 12), value),
-                fg = activeAlarms[tag.key] and colors.red or not plc.online and colors.gray or nil,
-            })
-        end
-    end
-    setItems(tagPage.list, items)
-end
-
-local function drawEvents()
-    if not eventsChanged then return end
-    eventsChanged = false
-    local items = {}
-    for i, event in ipairs(events) do items[i] = { text = event.text, fg = event.color } end
-    setItems(eventPage.list, items)
-end
-
-local pickedAccident
-
-local function drawAccidents()
-    local items = {}
-    for i, accident in ipairs(accidents) do
-        local state = accident.run and ("logging for %.0f s"):format(os.clock() - accident.run.clock)
-            or accident.problem or accident.fault or "waiting for " .. accident.config.start:gsub("%s+", " ")
-        items[i] = {
-            text = accident.name .. ": " .. state, selected = i == pickedAccident,
-            fg = accident.run and colors.orange or (accident.problem or accident.fault) and colors.red or nil,
-        }
-    end
-    setItems(accidentPage.list, items)
-end
-
-local function count(list)
-    local total = 0
-    for _ in pairs(list) do total = total + 1 end
-    return total
-end
-
-local function plural(number, word) return number .. " " .. word .. (number == 1 and "" or "s") end
-
-local function drawStatus()
-    local online = 0
-    for _, plc in ipairs(plcs) do online = online + (plc.online and 1 or 0) end
-    local problem = logs.problem and "Can't log: " .. logs.problem or printProblem
-    statusLabel.text = not isReady() and "Looking for the PLCs..." or problem
-        or ("%d/%d PLCs, %s, %s"):format(online, #plcs, plural(count(activeAlarms), "alarm"), plural(count(clients), "HMI"))
-        .. ", logging to " .. home
-    statusLabel.foreground = problem and colors.red or colors.black
-end
-
-local draw = { Tags = drawTags, Events = drawEvents, Accidents = drawAccidents }
-
-local function showPage(title)
-    currentPage = title
-    for name, page in pairs(pages) do
-        page.header.visible, page.list.visible = name == title, name == title
-        tabs[name].background = name == title and colors.white or colors.lightGray
-        tabs[name].foreground = colors.black
-    end
-    startButton.visible, stopButton.visible = title == "Accidents", title == "Accidents"
-    draw[title]()
-end
-for title, tab in pairs(tabs) do tab:onClick(function() showPage(title) end) end
-
-accidentPage.list:onSelect(function(_, index)
-    pickedAccident = index
-    drawAccidents()
-end)
-startButton:onClick(function()
-    local accident = accidents[pickedAccident]
-    if accident and not accident.run then startAccident(accident, "by hand") end
-    drawAccidents()
-end)
-stopButton:onClick(function()
-    local accident = accidents[pickedAccident]
-    if accident and accident.run then stopAccident(accident, "by hand") end
-    drawAccidents()
-end)
-
-local function runScreen()
-    while true do
-        draw[currentPage]()
-        drawStatus()
-        sleep(0.5)
     end
 end
 
 -- Start ------------------------------------------------------------------
 
+print(myName .. ", logging to " .. home .. "/logs, Ctrl+T ends it")
 for _, modem in ipairs({ peripheral.find("modem") }) do modem.open(libscada.PORT) end
 
-showPage("Tags")
-basalt.schedule(listen)
-for _, plc in ipairs(plcs) do basalt.schedule(function() runPLC(plc) end) end
-basalt.schedule(runTimers)
-basalt.schedule(runScreen)
-if config.printer then basalt.schedule(runPrinter) end
-basalt.run()
+local tasks = { listen, runTimers }
+if config.printer then table.insert(tasks, runPrinter) end
+for _, plc in ipairs(plcs) do table.insert(tasks, function() runPLC(plc) end) end
+local _, problem = pcall(parallel.waitForAll, table.unpack(tasks))
 
--- Ctrl+T ends it
 for _, accident in ipairs(accidents) do
     if accident.run then stopAccident(accident, "the SCADA was closed") end
 end
 logs.flush()
-for i = 0, 15 do
-    term.setPaletteColor(2 ^ i, term.nativePaletteColor(2 ^ i))
-end
-term.setBackgroundColor(colors.black)
-term.setTextColor(colors.white)
-term.clear()
-term.setCursorPos(1, 1)
-print("SCADA stopped" .. (logs.problem and ", the last lines weren't saved: " .. logs.problem or ""))
+if logs.problem then printError("The last lines weren't saved: " .. logs.problem) end
+if tostring(problem) ~= "Terminated" then error(problem, 0) end
