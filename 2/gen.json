@@ -19,17 +19,37 @@
     },
     {
         "type": "label",
+        "dataSource": "SyncPermissive",
+        "whenTrue": "25 PERM",
+        "whenFalse": "",
+        "x": 15,
+        "y": 5
+    },
+    {
+        "type": "label",
         "dataSource": "IncomingRPM",
         "format": "RPM: %d",
         "x" : 5,
-        "y": 6
+        "y": 6,
+        "low": {
+            "setpoint": 63,
+            "color": "yellow"
+        },
+        "high": {
+            "setpoint": 65,
+            "color": "red"
+        }
     },
     {
         "type": "label",
         "dataSource": "RunningRpm",
         "format": "RPM: %d",
         "x" : 29,
-        "y": 6
+        "y": 6,
+        "high": {
+            "setpoint": 65,
+            "color": "red"
+        }
     },
     {
         "type": "label",

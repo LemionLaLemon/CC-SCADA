@@ -68,7 +68,7 @@ end
 write("Building pages...")
 
 local main = basalt.getMainFrame()
-local subscribedLabels = {}
+local subscribedLabels = {} -- keyed by tag, values {{label, page}, ...}
 
 local tabControl = main:addTabControl({x = 1, y = 1, width = cw, height = ch, background = colors.gray, headerBackground = colors.gray, activeBackground = colors.lightGray})
 
@@ -95,15 +95,30 @@ local function show(item, value)
     return (item.format or "%s"):format(value)
 end
 
+local function colorOf(item, value)
+    if type(value) == "number" then
+        if item.high and value >= item.high.setpoint then
+            return colors[item.high.color] or colors.red
+        end
+        if item.low and value <= item.low.setpoint then
+            return colors[item.low.color] or colors.yellow
+        end
+    end
+    return colors[item.foreground] or colors.white
+end
+
 local tags = {}
+-- build tag list from labels
 for tag in pairs(subscribedLabels) do table.insert(tags, tag) end
 
 local scada = require("libscada").connect()
+-- subscribe to tags by the tag list with callback to do something
 scada.subscribe(tags, function(tag, value)
     for _, entry in ipairs(subscribedLabels[tag]) do
         entry.label.text = show(entry.item, value)
+        entry.label.foreground = colorOf(entry.item, value)
     end
 end)
-basalt.schedule(scada.run)
 
+basalt.schedule(scada.run)
 basalt.run()
