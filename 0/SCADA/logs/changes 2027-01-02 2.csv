@@ -1,0 +1,3 @@
+time,plc,tag,old,new,alarm
+2027-01-02 17:58:45.439,PLC1,IncomingRPM,16,0,
+2027-01-02 17:58:45.439,PLC1,IncomingTrippedAnn,FALSE,TRUE,ALARM

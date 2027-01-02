@@ -69,7 +69,7 @@ for i, plc in ipairs(config.plcs) do plcs[i] = { unit = plc.unit, name = plc.nam
 
 local tagNames = {} -- what every tag can be called, from libcondition.names
 local tagsByKey = {}
-local activeAlarms = {} -- { [tagKey] = { tag, since } }
+local alarms = {} -- { [tagKey] = { tag, since, active, acked, cleared } }, until they're cleared and reset
 local accidents = {} -- { name, config, start, stop, problem, was, run }
 for i, accident in ipairs(config.accidents or {}) do accidents[i] = { name = accident.name, config = accident } end
 local clients = {} -- HMIs by their ID: { from, seen, replies, subscriptions }
@@ -377,9 +377,14 @@ local function setAlarm(tag, value, time, isNew)
     local wanted = alarmOf(tag)
     if not wanted then return end
     local active = valueText(tag, value) == wanted
-    if active == (activeAlarms[tag.key] ~= nil) then return end
+    local alarm = alarms[tag.key]
+    if active == (alarm ~= nil and alarm.active) then return end
 
-    activeAlarms[tag.key] = active and { tag = tag, since = time } or nil
+    if active then
+        alarms[tag.key] = { tag = tag, since = time, active = true, acked = false }
+    else
+        alarm.active, alarm.cleared = false, time
+    end
     addEvent((active and "ALARM " or "Cleared ") .. tag.id .. "=" .. valueText(tag, value),
         active and colors.red or colors.lime, time)
     if active and isNew then printAlarm(tag, value, time) end
@@ -472,9 +477,9 @@ local function setTags(plc, tags)
     end
     tagNames = libcondition.names(all)
     for _, tag in ipairs(all) do tag.id = libcondition.nameOf(tag, tagNames) end
-    for key, alarm in pairs(activeAlarms) do
+    for key, alarm in pairs(alarms) do
         alarm.tag = tagsByKey[key]
-        if not alarm.tag then activeAlarms[key] = nil end
+        if not alarm.tag then alarms[key] = nil end
     end
     compileAccidents()
     eachSubscription(function(subscription)
@@ -607,6 +612,38 @@ function requests.signal(message, from)
     if not known then error("No accident monitor stops on " .. tostring(message.name), 0) end
 end
 
+-- The alarm of one tag, or all of them without a name
+local function findAlarms(name)
+    if name == nil then return alarms end
+    local tag, problem = libcondition.find(tostring(name), tagNames)
+    if not tag then error(problem, 0) end
+    return { [tag.key] = alarms[tag.key] }
+end
+
+function requests.ack(message, from)
+    local now = liblog.now()
+    for _, alarm in pairs(findAlarms(message.name)) do
+        if not alarm.acked then
+            alarm.acked, statusChanged = true, true
+            addEvent(from .. " acknowledged " .. alarm.tag.id, colors.yellow, now)
+            if isLogged("changes", alarm.tag) then
+                logs.write("changes", CHANGES_HEADER, liblog.csv(liblog.stamp(now), alarm.tag.plc.name, alarm.tag.id,
+                    "", "", "acknowledged by " .. from))
+            end
+        end
+    end
+end
+
+-- Only removes what has cleared
+function requests.reset(message, from)
+    for key, alarm in pairs(findAlarms(message.name)) do
+        if not alarm.active then
+            alarms[key], statusChanged = nil, true
+            addEvent(from .. " reset " .. alarm.tag.id, colors.yellow)
+        end
+    end
+end
+
 local function answer(message)
     if type(message) ~= "table" or message.scada ~= libscada.VERSION then return end
     if message.to and message.to ~= os.getComputerID() then return end
@@ -666,9 +703,9 @@ end
 local function heartbeat()
     local message = { type = "alive", time = liblog.now(), plcs = {}, alarms = {}, accidents = {} }
     for i, plc in ipairs(plcs) do message.plcs[i] = { unit = plc.unit, name = plc.name, online = plc.online } end
-    for _, alarm in pairs(activeAlarms) do
+    for _, alarm in pairs(alarms) do
         table.insert(message.alarms, { name = alarm.tag.id, plc = alarm.tag.plc.name, since = alarm.since,
-            comment = alarm.tag.comment })
+            comment = alarm.tag.comment, active = alarm.active, acked = alarm.acked, cleared = alarm.cleared })
     end
     table.sort(message.alarms, function(a, b)
         if a.since ~= b.since then return a.since < b.since end

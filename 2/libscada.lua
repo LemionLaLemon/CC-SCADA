@@ -163,6 +163,12 @@ function module.connect(which, seconds)
     function link.startAccident(name) request("start", { name = name }) end
     function link.stopAccident(name) request("stop", { name = name }) end
 
+    -- Acknowledges the alarm of a tag, or all of them without a name
+    function link.ack(name) request("ack", { name = name }) end
+
+    -- Removes the alarm of a tag if it has cleared, or all that have
+    function link.reset(name) request("reset", { name = name }) end
+
     -- Ends the accident logs that stop on this signal
     function link.signal(name) request("signal", { name = name }) end
 

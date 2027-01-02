@@ -41,6 +41,12 @@
         }
     },
     {
+        "type": "alarm",
+        "dataSource": "IncomingTrippedAnn",
+        "x": 11,
+        "y": 7
+    },
+    {
         "type": "label",
         "dataSource": "RunningRpm",
         "format": "RPM: %d",

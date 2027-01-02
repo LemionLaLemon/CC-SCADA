@@ -1,0 +1,22 @@
+time,seconds,plc,tag,value,note
+2027-01-02 17:31:41.105,0.00,PLC1,IncomingRPM,64,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,RunningRpm,0,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,TieBreaker,TRUE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,ReversePowerAnn,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,IncomingTrippedAnn,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,IncomingGearshift,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,SyncCommand,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,RunningIsPositive,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,IncomingIsPositive,TRUE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,ReverseRequired,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,Reverse,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,SyncPermissive,FALSE,at the start
+2027-01-02 17:31:41.105,0.00,PLC1,RunningRpm,-64,
+2027-01-02 17:31:41.105,0.00,PLC1,ReversePowerAnn,TRUE,
+2027-01-02 17:31:41.105,0.00,PLC1,IncomingGearshift,TRUE,
+2027-01-02 17:31:41.105,0.00,PLC1,ReverseRequired,TRUE,
+2027-01-02 17:31:41.105,0.00,PLC1,Reverse,TRUE,
+2027-01-02 17:31:41.106,0.00,,,,"started, Reverse = TRUE"
+2027-01-02 17:31:41.303,0.20,PLC1,IncomingRPM,-64,
+2027-01-02 17:31:41.303,0.20,PLC1,ReversePowerAnn,FALSE,
+2027-01-02 17:32:33.802,52.70,,,,"stopped, time is up"

@@ -119,8 +119,11 @@ Tags go by the same names as in conditions, upper or lower case.
 - `scada.write(tag, value)` waits until the PLC has it
 - `scada.tags()`: `name`, `plc`, `type`, `owner`, `comment`, `writable` and `alarm` of every tag
 - `scada.startAccident(name)`, `scada.stopAccident(name)`
+- `scada.ack(name)` acknowledges the alarm of a tag, and `scada.reset(name)` removes it if it has cleared. Without a name they do all of them
 - `scada.signal(name)` ends the accidents that stop on that signal
-- `scada.online`, and `scada.status` with `plcs` (`unit`, `name`, `online`), `alarms` (`name`, `plc`, `since`, `comment`) and `accidents` (`name`, `running`, `since`)
+- `scada.online`, and `scada.status` with `plcs` (`unit`, `name`, `online`), `alarms` (`name`, `plc`, `since`, `comment`, `active`, `acked`, `cleared`) and `accidents` (`name`, `running`, `since`)
+
+Alarms are kept by the SCADA, so acknowledging or resetting one does it on every HMI. One stays in `alarms` after it has cleared (`active` is false, and `cleared` is when) until it's reset. If it comes back before that, it's a new one that isn't acknowledged. The list isn't saved, so after a restart whatever is still active counts as new.
 
 What goes wrong is an error, so use `pcall` for anything that waits. Subscriptions come back by themselves when the SCADA or a PLC restarts.
 
@@ -129,7 +132,7 @@ Tables over modem, without any security, like the Modbus. With a wireless modem 
 
 - The SCADA sends `alive` every second, and when something in it changes: `from` (its ID), `name`, `plcs`, `alarms`, `accidents`. After 3 seconds without one it counts as gone
 - Requests have `to` (the SCADA's ID), `from` (a name for the logs), `client` (any unique text) and `id` (a number that goes up). The answer is a `reply` with the same `client` and `id`, `ok`, and `result` or `error`. Sending one again with the same `id` only repeats the answer
-- Requests are `tags`, `read` (`tags`), `write` (`tag`, `value`), `subscribe` (`sub`, `tags`, `every`, `replaces`), `unsubscribe` (`sub`), `start`, `stop` and `signal` (`name`)
+- Requests are `tags`, `read` (`tags`), `write` (`tag`, `value`), `subscribe` (`sub`, `tags`, `every`, `replaces`), `unsubscribe` (`sub`), `start`, `stop` and `signal` (`name`), `ack` and `reset` (`name`, or all without one)
 - Subscribers get `values`: `sub`, `n` (goes up by one, so a missed one is noticed), `values` by name, and `offline`, the names that can't be read
 - HMIs send `ping` every 2 seconds with how many `subscriptions` they have. After 10 seconds without anything they are forgotten. `expired` means subscribe again
 
