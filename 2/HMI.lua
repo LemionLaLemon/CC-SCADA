@@ -65,10 +65,16 @@ for _, page in ipairs(pages) do
     table.insert(pageContents, sourceFileContents or {})
 end
 
+write("Connecting to SCADA...")
+
+local scada = require("libscada").connect()
+print("done")
+
 write("Building pages...")
 
 local main = basalt.getMainFrame()
 local subscribedLabels = {} -- keyed by tag, values {{label, page}, ...}
+local subscribedButtons = {}
 
 local tabControl = main:addTabControl({x = 1, y = 1, width = cw, height = ch, background = colors.gray, headerBackground = colors.gray, activeBackground = colors.lightGray})
 
@@ -81,6 +87,27 @@ for i, page in ipairs(pageContents) do
                 subscribedLabels[item.dataSource] = subscribedLabels[item.dataSource] or {}
                 table.insert(subscribedLabels[item.dataSource], {label = label, item = item})
             end
+        end
+        if item.type == "button" then
+            local longestStr = math.max(#(item.text or ""), #(item.whenTrue or ""), #(item.whenFalse or ""))
+            if longestStr == 0 then
+                longestStr = #item.dataSource
+            end
+            local button = tab:addButton({x = item.x or 1, y = item.y or 1, width = longestStr, height = item.height or 1, background = item.background and (colors[item.background]) or colors.lightGray, foreground = item.foreground and (colors[item.foreground]) or colors.black, text = item.text or item.whenFalse or item.dataSource})
+            subscribedLabels[item.dataSource] = subscribedLabels[item.dataSource] or {}
+            if type(item.whenTrue) == "string" and type(item.whenFalse) == "string" then
+                subscribedButtons[item.dataSource] = subscribedButtons[item.dataSource] or {}
+                table.insert(subscribedButtons[item.dataSource], {button = button, item = item})
+            end
+
+            button:onClick(function()
+                local value = scada.values[item.dataSource]
+                if type(value) ~= "boolean" then return end
+
+                basalt.schedule(function()
+                    local ok, err = pcall(scada.write, item.dataSource, not value)
+                end)
+            end)
         end
     end
 end
@@ -111,12 +138,14 @@ local tags = {}
 -- build tag list from labels
 for tag in pairs(subscribedLabels) do table.insert(tags, tag) end
 
-local scada = require("libscada").connect()
 -- subscribe to tags by the tag list with callback to do something
 scada.subscribe(tags, function(tag, value)
     for _, entry in ipairs(subscribedLabels[tag]) do
         entry.label.text = show(entry.item, value)
         entry.label.foreground = colorOf(entry.item, value)
+    end
+    for _, entry in ipairs(subscribedButtons[tag] or {}) do
+        entry.button.text = show(entry.item, value)
     end
 end)
 

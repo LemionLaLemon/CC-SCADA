@@ -58,5 +58,13 @@
         "whenFalse": "SYNCHRONIZED",
         "x" : 15,
         "y": 4
+    },
+    {
+        "type": "button",
+        "dataSource": "SyncCommand",
+        "whenTrue": "DESYNC",
+        "whenFalse": "SYNC",
+        "x": 15,
+        "y": 6
     }
 ]
