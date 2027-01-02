@@ -6,5 +6,12 @@
     {
         "name": "Mill",
         "source": ""
+    },
+    {
+        "name": "Alarms",
+        "descriptions": {
+            "OverspeedAnn": "Overspeed Trip",
+            "IncomingTrippedAnn": "Windmill Trip"
+        }
     }
 ]

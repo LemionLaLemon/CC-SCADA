@@ -8,13 +8,13 @@
     {
         "type": "label",
         "text": "INCOMING",
-        "x": 5,
+        "x": 11,
         "y": 5
     },
     {
         "type": "label",
         "text": "RUNNING",
-        "x": 29,
+        "x": 35,
         "y": 5
     },
     {
@@ -22,14 +22,14 @@
         "dataSource": "SyncPermissive",
         "whenTrue": "25 PERM",
         "whenFalse": "",
-        "x": 15,
+        "x": 21,
         "y": 5
     },
     {
         "type": "label",
         "dataSource": "IncomingRPM",
         "format": "RPM: %d",
-        "x" : 5,
+        "x" : 11,
         "y": 6,
         "low": {
             "setpoint": 63,
@@ -44,7 +44,7 @@
         "type": "label",
         "dataSource": "RunningRpm",
         "format": "RPM: %d",
-        "x" : 29,
+        "x" : 35,
         "y": 6,
         "high": {
             "setpoint": 65,
@@ -56,7 +56,7 @@
         "dataSource": "TieBreaker",
         "whenTrue": "",
         "whenFalse": "SYNCHRONIZED",
-        "x" : 15,
+        "x" : 21,
         "y": 4
     },
     {
@@ -64,7 +64,55 @@
         "dataSource": "SyncCommand",
         "whenTrue": "DESYNC",
         "whenFalse": "SYNC",
-        "x": 15,
+        "x": 21,
         "y": 6
+    },
+    {
+        "type": "pipe",
+        "points": [[[18, 15], [22, 15]], [[24, 15], [28, 15]], [[30, 15], [33, 15]]],
+        "foreground": "lightGray"
+    },
+    {
+        "type": "label",
+        "background": "lightGray",
+        "x": 13,
+        "y": 14,
+        "width": 5,
+        "height": 3
+    },
+    {
+        "type": "label",
+        "text": "G",
+        "x": 15,
+        "y": 15
+    },
+    {
+        "type": "label",
+        "dataSource": "IncomingGearshift",
+        "text": "\u0012",
+        "trueColor": "red",
+        "falseColor": "green",
+        "x": 23,
+        "y": 15,
+        "width": 1,
+        "height": 1
+    },
+    {
+        "type": "label",
+        "dataSource": "TieBreaker",
+        "whenTrue": "|",
+        "whenFalse": "-",
+        "trueColor": "green",
+        "falseColor": "red",
+        "x": 29,
+        "y": 15,
+        "width": 1,
+        "height": 1
+    },
+    {
+        "type": "label",
+        "text": "GRID",
+        "x": 35,
+        "y": 15
     }
 ]
